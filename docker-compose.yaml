@@ -1,0 +1,92 @@
+services:
+  # Database Service
+  mariadb:
+    image: mariadb:latest
+    container_name: mariadb
+    volumes:
+      - mariadb-data:/var/lib/mysql
+    networks:
+      - database-network
+    healthcheck:
+      test: ["CMD", "--connect", "-innobdinitialized"]
+      start_period: 10s
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # Database GUI
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: phpmyadmin
+    ports:
+      - "8085:80"
+    networks:
+      - database-network
+    depends_on:
+      mariadb:
+       condition: service_healthy
+
+  # Message Broker Service
+  rabbitmq:
+    build: ./rabbitmq
+    container_name: rabbitmq
+    networks:
+      - broker-network
+
+
+  # IoT Metric Simulator 01 (Publisher)
+  metric-simulator-01:
+    build: ./metric-simulator-01
+    container_name: metric-simulator-01
+    environment:
+        - NUM_MESSAGES=50
+        - N_TEMP_HIGH=25
+        - N_TEMP_LOW=15
+        - A_TEMP_HIGH=35
+        - A_TEMP_LOW=5
+        - A_PROBA=0.1
+        - DEVICE_ID=device_01
+    networks:
+      - broker-network
+    depends_on:
+      rabbitmq:
+        condition: service_started
+   
+
+  # Metric Processor (Subscriber/Publisher)
+  metric-processor:
+    build: ./metric-processor
+    container_name: metric-processor
+    environment:
+      - TEMP_THRESHOLD_LOW=10
+      - TEMP_THRESHOLD_HIGH=30
+    networks:
+      - database-network
+    depends_on:
+      mariadb:
+       condition: service_healthy
+
+  # Alert Logger (Subscriber)
+  alert-logger:
+    build: ./alert-logger
+    container_name: alert-logger
+    networks:
+      - database-network
+    depends_on:
+      mariadb:
+       condition: service_healthy
+      rabbitmq:
+        condition: service_started
+      metric-processor:
+        condition: service_started
+
+volumes:
+  mariadb-data:
+
+networks:
+  broker-network:
+    driver: bridge
+  database-network:
+    driver: bridge
+
+
